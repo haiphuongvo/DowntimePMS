@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
   <title>Opera Cloud Downtime PMS - V36</title>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
@@ -402,7 +403,7 @@
     <div style="text-align:center;margin-bottom:18px">
       <span class="badge" style="background:#f59e0b;color:#090d16;font-size:11px;padding:4px 10px">CLOUD REALTIME PMS</span>
       <h2 style="font-size:20px;margin-top:8px">SYSTEM LOGIN</h2>
-      <p id="cloud-conn-msg" style="font-size:12px;color:#059669;margin-top:4px">Connecting to cloud database...</p>
+      <p id="cloud-conn-msg" style="font-size:12px;color:#059669;margin-top:4px">Authenticating & connecting to cloud...</p>
     </div>
     <label style="font-size:12px;font-weight:700;color:#475569">Username</label>
     <input type="text" id="login-user" placeholder="Enter username" autocomplete="off">
@@ -464,12 +465,10 @@
       <div class="card toolbar">
         <div class="filters">
           <input type="text" id="search-res" oninput="renderRes()" placeholder="Search guest, room, conf..." style="width:240px">
-          
           <div id="res-type-dropdown" class="dropdown-check-list">
             <div class="selector" onclick="toggleGenericDropdown('res-type-dropdown')"><span>Types (<span id="res-type-count">All</span>)</span> ▾</div>
             <div class="items" id="res-type-checkboxes"></div>
           </div>
-
           <select id="filter-res-status" onchange="renderRes()"><option value="ALL">All Reservations (Incl. Checked-out)</option><option value="TODAY">Today Arrivals</option><option value="FUTURE">Future Arrivals</option><option value="INHOUSE">In-house</option><option value="CHECKEDOUT">Checked-out</option></select>
           <label style="font-size:13px"><input type="checkbox" id="hide-sharer-res" onchange="renderRes()"> Hide Sharers</label>
         </div>
@@ -505,12 +504,10 @@
       <div class="card toolbar">
         <div class="filters">
           <input type="text" id="search-arr" oninput="renderArr()" placeholder="Search guest, room, conf..." style="width:240px">
-          
           <div id="arr-type-dropdown" class="dropdown-check-list">
             <div class="selector" onclick="toggleGenericDropdown('arr-type-dropdown')"><span>Types (<span id="arr-type-count">All</span>)</span> ▾</div>
             <div class="items" id="arr-type-checkboxes"></div>
           </div>
-
           <label style="font-size:13px"><input type="checkbox" id="hide-sharer-arr" onchange="renderArr()"> Hide Sharers</label>
           <span class="pill pill-blue" id="arr-progress-label">Arr: 0/0</span>
         </div>
@@ -546,12 +543,10 @@
       <div class="card toolbar">
         <div class="filters">
           <input type="text" id="search-inh" oninput="renderInh()" placeholder="Search room, guest, company..." style="width:240px">
-          
           <div id="inh-type-dropdown" class="dropdown-check-list">
             <div class="selector" onclick="toggleGenericDropdown('inh-type-dropdown')"><span>Types (<span id="inh-type-count">All</span>)</span> ▾</div>
             <div class="items" id="inh-type-checkboxes"></div>
           </div>
-
           <label style="font-size:13px"><input type="checkbox" id="hide-sharer-inh" onchange="renderInh()"> Hide Sharers</label>
           <label style="font-size:13px"><input type="checkbox" id="filter-balance-inh" onchange="renderInh()"> Balance ≠ 0</label>
         </div>
@@ -587,12 +582,10 @@
       <div class="card toolbar">
         <div class="filters">
           <input type="text" id="search-dep" oninput="renderDep()" placeholder="Search room, guest..." style="width:220px">
-          
           <div id="dep-type-dropdown" class="dropdown-check-list">
             <div class="selector" onclick="toggleGenericDropdown('dep-type-dropdown')"><span>Types (<span id="dep-type-count">All</span>)</span> ▾</div>
             <div class="items" id="dep-type-checkboxes"></div>
           </div>
-
           <select id="filter-dep-date" onchange="renderDep()"><option value="ALL">All Departure Dates</option></select>
           <span class="pill pill-rose" id="dep-progress-label">Dep: 0/0</span>
         </div>
@@ -799,7 +792,6 @@
       <div class="card toolbar">
         <div class="filters">
           <input type="text" id="search-hk" oninput="renderHK()" placeholder="Search room number..." style="width:130px">
-          
           <select id="filter-hk-type-opt" onchange="renderHK()">
             <option value="ALL">All Rooms (HK)</option>
             <option value="ARR">Arrivals (Arr Today)</option>
@@ -807,7 +799,6 @@
             <option value="DEP">Departures (Dep Today)</option>
             <option value="STAYOVER">Stay-over (In-house)</option>
           </select>
-
           <div id="hk-floor-dropdown" class="dropdown-check-list">
             <div class="selector" onclick="toggleGenericDropdown('hk-floor-dropdown')"><span>Floors (<span id="hk-floor-count">All</span>)</span> ▾</div>
             <div class="items" id="hk-floor-checkboxes"></div>
@@ -943,6 +934,7 @@ let state = {
 let currentUser = null, selectedHKRooms = new Set(), backupTimer = null;
 let fpWorkingDate = null, fpArr = null, fpDep = null, fpInvStart = null;
 let expandedInvRows = new Set();
+let cloudListenerStarted = false;
 
 let selectedBookings = {
   res: new Set(),
@@ -1141,67 +1133,82 @@ let cloudReadyTimer = setTimeout(() => {
   if (msgEl && msgEl.textContent.includes('Connecting')) {
     msgEl.textContent = 'Ready for login (waiting for cloud sync...)';
   }
-}, 1500);
+}, 2000);
 
-docRef.onSnapshot({ includeMetadataChanges: true }, d => {
-  clearTimeout(cloudReadyTimer);
-  const msgEl = document.getElementById('cloud-conn-msg');
-  const syncEl = document.getElementById('sync-status-text');
+function startCloudRealtimeSync() {
+  if (cloudListenerStarted) return;
+  cloudListenerStarted = true;
 
-  if (d.exists) {
-    const v = d.data() || {};
-    state = {
-      workingDate: v.workingDate || '2026-10-06',
-      inhouse: v.inhouse || [],
-      arrivals: v.arrivals || [],
-      checkedOut: v.checkedOut || [],
-      rooms: v.rooms || {},
-      logs: v.logs || [],
-      users: (v.users && v.users.length) ? v.users : [DEFAULT_FOM],
-      isShutdown: v.isShutdown || false
-    };
-    if (fpWorkingDate) fpWorkingDate.setDate(state.workingDate, false);
-    else if (document.getElementById('workingDateInput')) document.getElementById('workingDateInput').value = state.workingDate;
+  docRef.onSnapshot({ includeMetadataChanges: true }, d => {
+    clearTimeout(cloudReadyTimer);
+    const msgEl = document.getElementById('cloud-conn-msg');
+    const syncEl = document.getElementById('sync-status-text');
 
-    const invDateEl = document.getElementById('inv-start-date');
-    if (invDateEl && !invDateEl.value) {
-      if (fpInvStart) fpInvStart.setDate(state.workingDate, false);
-      else invDateEl.value = state.workingDate;
+    if (d.metadata.hasPendingWrites) return;
+
+    if (d.exists) {
+      const v = d.data() || {};
+      state = {
+        workingDate: v.workingDate || '2026-10-06',
+        inhouse: v.inhouse || [],
+        arrivals: v.arrivals || [],
+        checkedOut: v.checkedOut || [],
+        rooms: v.rooms || {},
+        logs: v.logs || [],
+        users: (v.users && v.users.length) ? v.users : [DEFAULT_FOM],
+        isShutdown: v.isShutdown || false
+      };
+      if (fpWorkingDate) fpWorkingDate.setDate(state.workingDate, false);
+      else if (document.getElementById('workingDateInput')) document.getElementById('workingDateInput').value = state.workingDate;
+
+      const invDateEl = document.getElementById('inv-start-date');
+      if (invDateEl && !invDateEl.value) {
+        if (fpInvStart) fpInvStart.setDate(state.workingDate, false);
+        else invDateEl.value = state.workingDate;
+      }
+
+      if (msgEl) msgEl.textContent = d.metadata.fromCache ? 'Ready for login (Local cache)' : 'Ready for login';
+      if (syncEl) {
+        const syncLabel = `${d.metadata.fromCache ? 'Cached' : 'Synced'} (${new Date().toLocaleTimeString('en-US')})`;
+        syncEl.setAttribute('data-last-sync', syncLabel);
+        syncEl.textContent = syncLabel;
+      }
+      updateCloudQuotaIndicator();
+      
+      const isFomUser = currentUser && (currentUser.role === 'FOM' || ['FOM', 'HP'].includes(currentUser.username.toUpperCase()));
+      const isLoginVisible = !document.getElementById('login-screen').classList.contains('hidden');
+      if (state.isShutdown && !isFomUser && !isLoginVisible) {
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-container').classList.add('hidden');
+        document.getElementById('shutdown-screen').classList.remove('hidden');
+        return;
+      } else if (state.isShutdown && isFomUser) {
+        document.getElementById('shutdown-screen').classList.add('hidden');
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-container').classList.remove('hidden');
+      }
+
+      if (currentUser) refreshAllUI();
+    } else {
+      if (msgEl) msgEl.textContent = 'Ready for login (New Cloud Doc)';
+      if (!d.metadata.fromCache) {
+        pushStateToCloud();
+      }
     }
+  }, e => {
+    clearTimeout(cloudReadyTimer);
+    const msgEl = document.getElementById('cloud-conn-msg');
+    if (msgEl) msgEl.textContent = `Cloud Error: ${e.message}`;
+  });
+}
 
-    if (msgEl) msgEl.textContent = d.metadata.fromCache ? 'Ready for login (Local cache)' : 'Ready for login';
-    if (syncEl) {
-      const syncLabel = `${d.metadata.fromCache ? 'Cached' : 'Synced'} (${new Date().toLocaleTimeString('en-US')})`;
-      syncEl.setAttribute('data-last-sync', syncLabel);
-      syncEl.textContent = syncLabel;
-    }
-    updateCloudQuotaIndicator();
-    
-    const isFomUser = currentUser && (currentUser.role === 'FOM' || ['FOM', 'HP'].includes(currentUser.username.toUpperCase()));
-    const isLoginVisible = !document.getElementById('login-screen').classList.contains('hidden');
-    if (state.isShutdown && !isFomUser && !isLoginVisible) {
-      document.getElementById('login-screen').classList.add('hidden');
-      document.getElementById('app-container').classList.add('hidden');
-      document.getElementById('shutdown-screen').classList.remove('hidden');
-      return;
-    } else if (state.isShutdown && isFomUser) {
-      document.getElementById('shutdown-screen').classList.add('hidden');
-      document.getElementById('login-screen').classList.add('hidden');
-      document.getElementById('app-container').classList.remove('hidden');
-    }
-
-    if (currentUser) refreshAllUI();
-  } else {
-    if (msgEl) msgEl.textContent = 'Ready for login (New Cloud Doc)';
-    if (!d.metadata.fromCache) {
-      pushStateToCloud();
-    }
-  }
-}, e => {
-  clearTimeout(cloudReadyTimer);
-  const msgEl = document.getElementById('cloud-conn-msg');
-  if (msgEl) msgEl.textContent = `Ready for login (Offline/Error: ${e.message})`;
-});
+firebase.auth().signInAnonymously()
+  .then(() => startCloudRealtimeSync())
+  .catch(err => {
+    clearTimeout(cloudReadyTimer);
+    const msgEl = document.getElementById('cloud-conn-msg');
+    if (msgEl) msgEl.textContent = `Auth Error (Check Anonymous Auth in Firebase): ${err.message}`;
+  });
 
 function pushStateToCloud() {
   updateCloudQuotaIndicator();
